@@ -75,7 +75,8 @@ simulated function PostBeginPlay()
     super.PostBeginPlay();
     if(bEnableTeleporter)
     {
-        class'PlayerMonitor'.static.Init(Level);
+        if (Role == ROLE_Authority)
+            class'PlayerMonitor'.static.Init(Level);
         SetTimer(1.0,true);
     }
 }
@@ -138,7 +139,7 @@ event TakeDamage(int Damage, Pawn EventInstigator, vector HitLocation, vector Mo
 		return;
 
 	// don't take damage if should have been blocked by shield
-	if ( (WeaponPawns.Length > 2) && HospitalerShieldCannon(WeaponPawns[0].Gun).bShieldActive && (HospitalerShieldCannon(WeaponPawns[2].Gun).ShockShield != None) && (Momentum != vect(0,0,0))
+	if ( (WeaponPawns.Length > 2) && HospitalerShieldCannon(WeaponPawns[2].Gun).bShieldActive && (HospitalerShieldCannon(WeaponPawns[2].Gun).ShockShield != None) && (Momentum != vect(0,0,0))
 		&& (HitLocation != Location) && (DamageType != None) && (ClassIsChildOf(DamageType,class'WeaponDamageType') || ClassIsChildOf(DamageType,class'VehicleDamageType')) 
 		&& !HospitalerShieldCannon(WeaponPawns[2].Gun).ShockShield.TraceThisActor(ShieldHitLocation,ShieldHitNormal,HitLocation,HitLocation - 2000*Normal(Momentum)) )
 		return;
@@ -705,7 +706,7 @@ defaultproperties
      MomentumMult=0.010000
      DriverDamageMult=0.000000
      VehiclePositionString="in a Hospitaler"
-     VehicleNameString="Hospitaler 3.35"
+     VehicleNameString="Hospitaler 3.6"
      RanOverDamageType=Class'OnslaughtFull.DamTypeMASRoadkill'
      CrushedDamageType=Class'OnslaughtFull.DamTypeMASPancake'
      MaxDesireability=2.000000

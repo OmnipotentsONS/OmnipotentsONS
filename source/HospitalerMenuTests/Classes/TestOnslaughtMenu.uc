@@ -1,0 +1,1 @@
+class TestOnslaughtMenu extends UT2K4OnslaughtLoginMenu;

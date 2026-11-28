@@ -4,9 +4,7 @@ var UT2K4Tab_OnslaughtMap Tab_ONSMap;
 var Name VehicleClassName;
 var FinalBlend VehicleIconRed;
 var FinalBlend VehicleIconBlue;
-
-delegate bool OldOnDraw(Canvas C);
-delegate bool OldOnClick(GUIComponent sender);
+var TeleporterInteraction MenuInteraction;
 
 replication
 {
@@ -30,12 +28,33 @@ simulated function PostBeginPlay()
 
 simulated function Timer()
 {
-    if(Tab_ONSMap == None)
-        DoSetup();
-    else
+    local PlayerController PC;
+
+    PC = Level.GetLocalPlayerController();
+    if (PC == None || PC.Player == None || PC.Player.InteractionMaster == None
+        || (Level.NetMode == NM_Client && !bNetOwner)
+        || (Level.NetMode != NM_Client && Owner != PC))
+        return;
+
+    if (MenuInteraction == None)
     {
-        SetTimer(0.0,false);
+        MenuInteraction = TeleporterInteraction(PC.Player.InteractionMaster.AddInteraction(
+            string(class'TeleporterInteraction'), PC.Player));
+        if (MenuInteraction != None)
+        {
+            MenuInteraction.RepInfo = self;
+            Log("HOSPITALER_TELEPORT interaction installed");
+        }
     }
+    if (MenuInteraction != None)
+        SetTimer(0.0, false);
+}
+
+simulated function Destroyed()
+{
+    if (MenuInteraction != None)
+        MenuInteraction.Cleanup();
+    Super.Destroyed();
 }
 
 static function AddInfo(Controller C)
@@ -69,6 +88,9 @@ static function AddInfo(Controller C)
 static function TeleporterReplicationInfo GetInfo(Controller C)
 {
     local LinkedReplicationInfo LRI;
+    if (C == None || C.PlayerReplicationInfo == None)
+        return None;
+
     for(LRI = C.PlayerReplicationInfo.CustomReplicationInfo;LRI!=None;LRI = LRI.NextReplicationInfo)
     {
         if(TeleporterReplicationInfo(LRI) != None)
@@ -84,7 +106,20 @@ simulated function ClientCloseMenu()
         Tab_ONSMap.Controller.CloseMenu(false);
 }
 
-function bool ServerTeleportToVehicle(Vehicle V, PlayerController PC)
+function ServerTeleportToVehicle(Vehicle V)
+{
+    local PlayerController PC;
+
+    PC = PlayerController(Owner);
+    if (Role < ROLE_Authority || PC == None || !IsTeleporter(V)
+        || V.GetTeamNum() != PC.GetTeamNum() || !CanTeleport(PC))
+        return;
+
+    if (!TeleportToVehicle(V, PC))
+        TeleportToVehicle(V, PC);
+}
+
+function bool TeleportToVehicle(Vehicle V, PlayerController PC)
 {
     local int i;
     local vector PrevLocation;
@@ -118,13 +153,18 @@ function bool ServerTeleportToVehicle(Vehicle V, PlayerController PC)
     return false;
 }
 
-function ServerTeleportToCore(ONSPowerCore Core, PlayerController PC)
+function ServerTeleportToCore(ONSPowerCore Core)
 {
+    local PlayerController PC;
     local ONSPlayerReplicationInfo PRI;
     local GameRules GR;
     local ONSPowerCore OldStartCore;
 
-    if(Role<ROLE_Authority)
+    PC = PlayerController(Owner);
+    if (Role < ROLE_Authority || PC == None || Core == None
+        || !PC.IsInState('PlayerWalking') || !CanTeleport(PC)
+        || !((Core.PoweredBy(PC.GetTeamNum()) && Core.CoreStage == 0)
+            || (Core.bFinalCore && Core.DefenderTeamIndex == PC.GetTeamNum())))
     {
         return;
     }
@@ -163,7 +203,6 @@ function ServerTeleportToCore(ONSPowerCore Core, PlayerController PC)
 // Replace GUITab map draw routine with custom
 simulated function bool OnDraw(Canvas C)
 {
-    local bool retval;
     local ONSHUDOnslaught ONSHUD;
     local PlayerController PC;
     local float RadarWidth, CenterRadarPosX, CenterRadarPosY;
@@ -171,15 +210,11 @@ simulated function bool OnDraw(Canvas C)
     local FinalBlend VehicleIcon;
     local Vehicle V;
 
-    retval =  OldOnDraw(C);
-
-    if(Tab_ONSMap == None)
-        foreach AllObjects(class'UT2K4Tab_OnslaughtMap', Tab_ONSMap)
-             break;
-
     PC = Level.GetLocalPlayerController();
-    if(PC != None)
-        ONSHUD = ONSHUDOnslaught(PC.myHUD);
+    if (PC == None || Tab_ONSMap == None || Tab_ONSMap.Controller == None
+        || Tab_ONSMap.OnslaughtMapRadius <= 0)
+        return false;
+    ONSHUD = ONSHUDOnslaught(PC.myHUD);
 
     V = LocateVehicle(Tab_ONSMap.Controller.MouseX - Tab_ONSMap.OnslaughtMapCenterX, Tab_ONSMap.Controller.MouseY - Tab_ONSMap.OnslaughtMapCenterY, Tab_ONSMap.OnslaughtMapRadius);
     if(V != None)
@@ -206,7 +241,7 @@ simulated function bool OnDraw(Canvas C)
 
     foreach DynamicActors(class'Vehicle', V)
     {
-        if (V != None && V.IsA(VehicleClassName) && Level.bShowRadarMap && ONSHUD != None && !ONSHUD.bMapDisabled && Tab_ONSMap != None && PC.GetTeamNum() == V.GetTeamNum())
+        if (IsTeleporter(V) && Level.bShowRadarMap && ONSHUD != None && !ONSHUD.bMapDisabled && PC.GetTeamNum() == V.GetTeamNum())
         {
             if (Level.bShowRadarMap && !ONSHUD.bMapDisabled)
             {
@@ -225,7 +260,7 @@ simulated function bool OnDraw(Canvas C)
         }  
     }
 
-    return retval;
+    return false;
 }
 
 simulated function bool OnClick(GUIComponent sender)
@@ -235,6 +270,8 @@ simulated function bool OnClick(GUIComponent sender)
     local ONSPowerCore Core;
 
     PC = Level.GetLocalPlayerController();
+    if (Tab_ONSMap == None || Tab_ONSMap.Controller == None || Tab_ONSMap.OnslaughtMapRadius <= 0)
+        return false;
     if(PC != None && PC.PlayerReplicationInfo != None && !PC.PlayerReplicationInfo.bOnlySpectator)
     {
         V = LocateVehicle(Tab_ONSMap.Controller.MouseX - Tab_ONSMap.OnslaughtMapCenterX, Tab_ONSMap.Controller.MouseY - Tab_ONSMap.OnslaughtMapCenterY, Tab_ONSMap.OnslaughtMapRadius);
@@ -244,28 +281,31 @@ simulated function bool OnClick(GUIComponent sender)
 
             if(CanTeleport(PC))
             {
-                //two tries
-                if(!ServerTeleportToVehicle(V, PC) && !ServerTeleportToVehicle(V, PC))
-                {
-                }
+                ServerTeleportToVehicle(V);
             }
 
             return true;
         }
 
         Core = LocateCore(Tab_ONSMap.Controller.MouseX - Tab_ONSMap.OnslaughtMapCenterX, Tab_ONSMap.Controller.MouseY - Tab_ONSMap.OnslaughtMapCenterY, Tab_ONSMap.OnslaughtMapRadius);
-        if(Core != None && ((Core.PoweredBy(PC.GetTeamNum()) && Core.CoreStage==0) || (Core.bFinalCore && Core.DefenderTeamIndex == PC.GetTeamNum())))
+        if(Core != None && PC.IsInState('PlayerWalking') && CanTeleport(PC)
+            && ((Core.PoweredBy(PC.GetTeamNum()) && Core.CoreStage==0) || (Core.bFinalCore && Core.DefenderTeamIndex == PC.GetTeamNum())))
         {
             ClientCloseMenu();
 
-            if(CanTeleport(PC))
-                ServerTeleportToCore(Core, PC);
+            ServerTeleportToCore(Core);
 
             return true;
         }
     }
 
-    return OldOnClick(sender);
+    return false;
+}
+
+simulated function bool IsTeleporter(Vehicle V)
+{
+    return V != None && !V.bDeleteMe && V.IsA(VehicleClassName)
+        && HospitalerV3Omni(V) != None && HospitalerV3Omni(V).bEnableTeleporter;
 }
 
 // check if click on radar map clicked a hospitilar
@@ -282,14 +322,14 @@ simulated function Vehicle LocateVehicle(float PosX, float PosY, float RadarWidt
 
     WorldToMapScaleFactor = ONSHUD.RadarRange/RadarWidth;
 
-    WorldLocation.X = PosX * WorldToMapScaleFactor;
-    WorldLocation.Y = PosY * WorldToMapScaleFactor;
+    WorldLocation.X = ONSHUD.MapCenter.X + PosX * WorldToMapScaleFactor;
+    WorldLocation.Y = ONSHUD.MapCenter.Y + PosY * WorldToMapScaleFactor;
 
     LowestDistance = 2500.0;
 
     foreach DynamicActors(class'Vehicle', V)
     {
-        if(V.IsA(VehicleClassName))
+        if(IsTeleporter(V))
         {
             DistanceVector = V.Location - WorldLocation;
             DistanceVector.Z = 0;
@@ -319,8 +359,8 @@ simulated function ONSPowerCore LocateCore(float PosX, float PosY, float RadarWi
 
     WorldToMapScaleFactor = ONSHUD.RadarRange/RadarWidth;
 
-    WorldLocation.X = PosX * WorldToMapScaleFactor;
-    WorldLocation.Y = PosY * WorldToMapScaleFactor;
+    WorldLocation.X = ONSHUD.MapCenter.X + PosX * WorldToMapScaleFactor;
+    WorldLocation.Y = ONSHUD.MapCenter.Y + PosY * WorldToMapScaleFactor;
 
     LowestDistance = 2500.0;
 
@@ -350,6 +390,9 @@ simulated function bool CanTeleport(PlayerController PC)
     local ONSPlayerReplicationInfo PRI;
     local ONSPowerCore currentNode;
 
+    if (PC == None || PC.PlayerReplicationInfo == None || PC.PlayerReplicationInfo.bOnlySpectator)
+        return false;
+
     if(PC.IsInState('Dead'))
     {
         return true;
@@ -359,7 +402,7 @@ simulated function bool CanTeleport(PlayerController PC)
     LowestDistance=1000.0;
     foreach DynamicActors(class'Vehicle', V)
     {
-        if(V != None && V.IsA(VehicleClassName) && PC.GetTeamNum() == V.GetTeamNum() && PC.Pawn != None)
+        if(IsTeleporter(V) && PC.GetTeamNum() == V.GetTeamNum() && PC.Pawn != None)
         {
             DistanceVector = V.Location - PC.Pawn.Location;
             Distance = VSize(DistanceVector);
@@ -387,6 +430,9 @@ simulated function ONSPowerCore GetCurrentNode(ONSPlayerReplicationInfo PRI)
 	local ONSPCTeleportTrigger T;
     local ONSTeleportPad Pad;
     local ONSPowerCoreShield Shield;
+
+    if (PRI == None || PRI.Team == None || Controller(PRI.Owner) == None)
+        return None;
 
 	if (Controller(PRI.Owner).Pawn != None)
 	{
@@ -438,27 +484,12 @@ simulated function ONSPowerCore GetCurrentNode(ONSPlayerReplicationInfo PRI)
 	return None;
 }
 
-simulated function DoSetup()
-{
-    if(Tab_ONSMap == None)
-        foreach AllObjects(class'UT2K4Tab_OnslaughtMap', Tab_ONSMap)
-            break;
-
-    if(Tab_ONSMap != None)
-    {
-        // thankfully the gui controls all use delegates so we can patch them up with
-        // different function pointers
-        OldOnDraw = Tab_ONSMap.i_Background.OnDraw;
-        Tab_ONSMap.i_Background.OnDraw = OnDraw;
-        OldOnClick = Tab_ONSMap.i_Background.OnClick;
-        Tab_ONSMap.i_Background.OnClick = OnClick;
-    }
-}
-
 defaultproperties
 {
-    VehicleClassName="HospitalerV3Omni"
-    VehicleIconRed=FinalBlend'HosRedFB'
-    VehicleIconBlue=FinalBlend'HosBlueFB'
-    NetUpdateFrequency=100
+    // ReplicationInfo skips Actor fields by default, but the client needs Owner and bNetOwner.
+    bSkipActorPropertyReplication=False
+	VehicleClassName="HospitalerV3Omni"
+	VehicleIconRed=FinalBlend'HospitalerV3Omni.HosRedFB'
+	VehicleIconBlue=FinalBlend'HospitalerV3Omni.HosBlueFB'
+	NetUpdateFrequency=100.000000
 }

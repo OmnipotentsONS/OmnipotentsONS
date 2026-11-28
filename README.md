@@ -113,7 +113,22 @@ Updated Helix, based off original esvHelix depends on helixesvFinal.u
 
 ## HospitalerV3Omni
 
-Modified, Improved Hospitaler, depends on custom textures and Hospitaler_V2.u
+Modified, Improved Hospitaler, depends on custom textures and HospitalerV2.u
+
+### 3.6
+- replicate hospitaler warp ownership so client menu and teleport hooks initialize
+- find hospitaler warp menu hooks through live onslaught tabs and correct offset map clicks
+- fix hospitaler teleport menu hooks online and restore them when leaving the server
+- restore active shields for late-joining clients and replicate shield opacity and hit effects to everyone
+- fix bots treating their own hospitaler hull as a friendly vehicle blocking shield-cannon fire
+- fix the third shield turret checking the first turret's active state
+- name the vehicles hospitaler 3.6 and hospitaler warp 3.6
+
+Build from the development install with `HospitalerV3Omni/make.ini`; keep the original
+content dependencies installed and delete `System/HospitalerV3Omni.u` and `.ucl` before rebuilding.
+
+For isolated GUI regression tests, build with `HospitalerMenuTests/make.ini` and run
+`ucc HospitalerMenuTests.MenuTestsCommandlet`. These tests do not replace dedicated-server testing.
 
 ## Minotaur Classic
 
